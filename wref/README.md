@@ -15,12 +15,19 @@ of multiplying it. `imbalance.py` tests this by down-sampling one superpopulatio
 ## Algorithm
 Bubbles = top-level snarls of the graph as written by `vg deconstruct` + `vcfbub` (the MC VCF). Because bubbles are
 separated by shared nodes, the per-bubble weighted edit loss decomposes and the optimum takes, per bubble, the
-training traversal minimizing sum_j w_j c(a, g_j). Approximations, stated: per-bubble edit sums bound the full edit
-distance from above (equal when the optimal alignment maps each shared node onto itself); candidate traversals are
-those taken by training haplotypes; c is an affix-trim bound on edit distance. `bf.py` checks the per-bubble choice
+training traversal minimizing sum_j w_j ED(a, g_j), with ED the exact edit distance (edlib). Approximations, stated:
+per-bubble edit sums bound the full edit distance from above (equal when the optimal alignment maps each shared node
+onto itself); candidate traversals are those taken by training haplotypes. `bf.py` checks the per-bubble choice
 against brute-force exact weighted edit distance on small regions.
 
+## Kernel
+`kernel.solve_bubble(alleles: list[bytes], w, hap_allele) -> (best_index, weighted_cost)` is the swappable per-bubble
+kernel (hap_allele -1 = missing; ties to smallest index; exact majority shortcut since ED is a metric). `wref3.py`
+uses a vectorized equivalent and asserts identical choices on 20000 random bubbles per chromosome.
+
 ## Files
+- `extract3.py`: VCF -> arrays with exact per-bubble edit-distance matrices (process pool, identical strings collapsed).
+- `wref3.py`: wref2 + exact costs, kernel self-check, K PSD check, missingness report, per-stage timing.
 - `extract2.py`: VCF (bcftools query) -> per-chromosome arrays (genotypes, per-bubble allele cost matrices).
 - `wref2.py`: hold-out split, K, weights, builds (weighted/equal median, per-bubble mode, whole-haplotype medoid),
   diagnostics, held-out edits.
