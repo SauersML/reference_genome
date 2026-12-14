@@ -124,13 +124,41 @@ for it_ in range(10):
     comp_bad |= bd; cand[list(bd)] = False
 supkey = set((E[:, 0] * N + E[:, 1]).tolist())
 indeg = np.bincount(E[:, 1], minlength=N); indeg0 = indeg.copy()
-topo = np.full(N, -1, np.int64); q = [int(v) for v in np.flatnonzero(cand & (indeg == 0))]; k = 0
-while q:
-    v = q.pop(); topo[v] = k; k += 1
-    for w in adj.get(v, []):
-        indeg[w] -= 1
-        if indeg[w] == 0:
-            q.append(w)
+# AMENDMENT_11 linear extension: ready nodes are taken in order of their mean position (bp from walk start) over the long
+# walks visiting them, then node index; walk-derived, so parts with no supported edge between them follow the walks.
+import heapq as _hq
+_psum = np.zeros(N); _pcnt = np.zeros(N)
+for _h, n, _ in W:
+    if nlen[n].sum() < int(_os_.environ.get('WREF_MIN_WALK_BP', '1000000')):
+        continue
+    cs_ = np.concatenate([[0], np.cumsum(nlen[n])])[:-1]
+    m_ = cand[n]; _psum += np.bincount(n[m_], weights=cs_[m_], minlength=N); _pcnt += np.bincount(n[m_], minlength=N)
+meanpos = np.where(_pcnt > 0, _psum / np.maximum(_pcnt, 1), np.inf)
+topo = np.full(N, -1, np.int64); k = 0
+if _os_.environ.get('WREF_ORDER', 'meanpos') == 'rev':           # order B of the tie-order test (reversed ready ties)
+    q = [int(v) for v in np.flatnonzero(cand & (indeg == 0))][::-1]
+    while q:
+        v = q.pop(); topo[v] = k; k += 1
+        for w in reversed(adj.get(v, [])):
+            indeg[w] -= 1
+            if indeg[w] == 0:
+                q.append(w)
+elif _os_.environ.get('WREF_ORDER', 'meanpos') == 'lifo':          # order A (AMENDMENT_10/10a), kept for comparison only
+    q = [int(v) for v in np.flatnonzero(cand & (indeg == 0))]
+    while q:
+        v = q.pop(); topo[v] = k; k += 1
+        for w in adj.get(v, []):
+            indeg[w] -= 1
+            if indeg[w] == 0:
+                q.append(w)
+else:
+    q = [(meanpos[v], v) for v in np.flatnonzero(cand & (indeg == 0)).tolist()]; _hq.heapify(q)
+    while q:
+        _, v = _hq.heappop(q); topo[v] = k; k += 1
+        for w in adj.get(v, []):
+            indeg[w] -= 1
+            if indeg[w] == 0:
+                _hq.heappush(q, (meanpos[w], w))
 assert (topo[cand] >= 0).all()
 rank_nodes = np.flatnonzero(cand)[np.argsort(topo[cand])]; rank = np.full(N, -1, np.int64); rank[rank_nodes] = np.arange(len(rank_nodes))
 # per walk: candidate positions and intact-piece ids (a piece breaks at any unsupported adjacency)
@@ -391,7 +419,7 @@ if _os_.environ.get('WREF_DIAG_ONLY'):
         return m, WP_, jump
     res_ = {}
     global_WP, global_topo = WP, topo
-    for nm_, tp_ in (('order_A_lifo', topo), ('order_B_reversed_ties', topo2)):
+    for nm_, tp_ in ((() if _os_.environ.get('WREF_SKIP_TIEORDER') else (('order_A_used', topo), ('order_B_reversed_ties', topo2)))):
         m, WP_, jump = reach_and_anchors(tp_)
         WP, topo = WP_, tp_
         na, fc = frame_cov(m)
