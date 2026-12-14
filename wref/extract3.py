@@ -15,6 +15,7 @@ BATCH = 2000
 
 def work(lines):
     out = []
+    tc = 0.0
     for line in lines:
         f = line.rstrip('\n').split('\t')
         ref = f[2]; alts = f[3].split(',') if f[3] != '.' else []
@@ -23,9 +24,9 @@ def work(lines):
         for g in f[4:]:
             for a in g.replace('/', '|').split('|'):
                 row.append(-1 if a == '.' else int(a))
-        C = cost_matrix([a.encode() for a in alle]).astype(np.int64)
+        t_ = time.time(); C = cost_matrix([a.encode() for a in alle]).astype(np.int64); tc += time.time() - t_
         out.append((int(f[1]), len(ref), alle, np.array(row, dtype=np.int16), C.ravel()))
-    return out
+    return out, tc, len(lines)
 
 
 def main():
@@ -56,7 +57,9 @@ def main():
             yield cur
     pos, rlen, nall, rows, costs, alen, seqs = [], [], [], [], [], [], []
     with Pool(nproc) as P:
-        for res in P.imap(work, gen(), chunksize=1):
+        tcost = 0.0
+        for res, tc, _n in P.imap(work, gen(), chunksize=1):
+            tcost += tc
             for p, rl, alle, row, C in res:
                 if len(row) != len(hap_names):
                     sys.exit(f'ploidy changed at {chrom}:{p}')
@@ -71,9 +74,9 @@ def main():
              gt=np.vstack(rows), coff=coff, cost=np.concatenate(costs).astype(np.int64), snp=snp,
              alen=np.array(alen, dtype=np.int64), aseq=np.frombuffer(b''.join(seqs), dtype=np.uint8), aoff=aoff,
              hap_names=np.array(hap_names), dropped_overlap=np.array(dropped), n_records=np.array(n),
-             chrom=np.array(chrom), timing=np.array(time.time() - t0))
+             chrom=np.array(chrom), timing=np.array(time.time() - t0), timing_cost_matrix_cpu=np.array(tcost))
     print(f'EXTRACT3_OK {chrom} records={n} kept={len(pos)} dropped_overlap={dropped} haps={len(hap_names)} '
-          f'sec={time.time() - t0:.0f}', flush=True)
+          f'sec={time.time() - t0:.0f} cost_matrix_cpu_sec={tcost:.0f}', flush=True)
 
 
 if __name__ == '__main__':
