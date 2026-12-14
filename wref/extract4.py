@@ -40,12 +40,15 @@ def main():
         last_end = p + len(f[2]) - 1
         if hap_names is None:
             hap_names = []
-            for s, g in zip(samples, f[4:]):
-                hap_names += [s + '#1', s + '#2'] if ('|' in g or '/' in g) else [s]
+            for s in samples:   # always 2 columns per sample (haploid calls -> second column missing)
+                hap_names += [s + '#1', s + '#2']
         alle = [f[2]] + (f[3].split(',') if f[3] != '.' else [])
         row = []
         for g in f[4:]:
-            for a in g.replace('/', '|').split('|'):
+            parts = g.replace('/', '|').split('|')
+            if len(parts) == 1:
+                parts = parts + ['.']
+            for a in parts:
                 row.append(-1 if a == '.' else int(a))
         if len(row) != len(hap_names):
             sys.exit(f'ploidy changed at {chrom}:{p}')
