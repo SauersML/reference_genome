@@ -333,7 +333,11 @@ def main():
     sp_hi = np.array([sp_of[h.split('#')[0]] for h in hn_hi]); pop_hi = np.array([pop_of[h.split('#')[0]] for h in hn_hi])
     log(f'haps={len(hap)} held_in={len(hi)} held_out={len(ho)} held_out_samples={len(held)}')
 
-    if MODE == 'build':   # genome-wide: fixed weights from the weights job
+    if os.environ.get('WREF_EQUAL_VOTE'):   # AMENDMENT_9: one vote per HPRC haplotype, no K / QP
+        n = len(hi); ws = {'w0': np.full(n, 1 / n), 'uniform': np.full(n, 1 / n)}; winfo = {'w0': {'equal_vote': True}}
+        k_min_raw = float('nan'); clipped_mass = float('nan'); ev = np.array([k_min_raw]); kchr = {}
+        log('AMENDMENT_9 equal vote: w = 1/%d' % n)
+    elif MODE == 'build':   # genome-wide: fixed weights from the weights job
         wd = os.environ['WREF_WEIGHTS_DIR']
         wl = open(f'{wd}/weights.tsv').read().splitlines(); hdr = wl[0].split('\t')
         assert [l.split('\t')[0] for l in wl[1:]] == hn_hi, 'weights.tsv haplotypes differ from this chromosome\'s held-in set'
