@@ -21,8 +21,9 @@ onto itself); candidate traversals are those taken by training haplotypes. `bf.p
 against brute-force exact weighted edit distance on small regions.
 
 ## Kernel
-`kernel.solve_bubble(alleles: list[bytes], w, hap_allele) -> (best_index, weighted_cost)` is the swappable per-bubble
-kernel (hap_allele -1 = missing; ties to smallest index; exact majority shortcut since ED is a metric). `wref3.py`
+`kernel.solve_bubble(alleles: list[bytes], w, hap_allele) -> (best_index, weighted_cost)` is Vesper's exact kernel
+(branch vesper/kernel d8842c6, unchanged; `cost_matrix` helper appended). `kernel_allpairs.py` is the all-pairs
+cross-check. The kernel is swappable (hap_allele -1 = missing; ties to smallest index; exact majority shortcut since ED is a metric). `wref3.py`
 uses a vectorized equivalent and asserts identical choices on 20000 random bubbles per chromosome.
 
 ## Files

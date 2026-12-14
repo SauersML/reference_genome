@@ -5,6 +5,7 @@ usage: extract3.py SAMPLES.txt OUT.npz NPROC
 Arrays: pos rlen nall gt coff cost snp alen aseq aoff hap_names dropped_overlap n_records chrom timing"""
 import sys, os, time
 sys.path.insert(0, os.path.dirname(__file__))
+if os.environ.get('WREF_PYLIB'): sys.path.insert(0, os.environ['WREF_PYLIB'])
 import numpy as np
 from multiprocessing import Pool
 from kernel import cost_matrix

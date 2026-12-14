@@ -9,7 +9,8 @@ summary.json
 import sys, os, csv, json, hashlib, math, time
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import kernel
+if os.environ.get('WREF_PYLIB'): sys.path.insert(0, os.environ['WREF_PYLIB'])
+import kernel, kernel_allpairs
 T0 = time.time(); TIMING = {}
 def stage(name):
     TIMING[name] = round(time.time() - T0, 1)
@@ -279,23 +280,33 @@ def main():
         # kernel self-check vs solve_bubble on 20000 seeded bubbles
         rng = np.random.default_rng(20261214)
         samp = rng.choice(C.nS, min(20000, C.nS), replace=False)
-        aseq = d['aseq']; aoff = d['aoff']; mism = 0; ties = 0
+        aseq = d['aseq']; aoff = d['aoff']
+        ck = {'n': int(len(samp)), 'vesper_vs_allpairs_same_pick': 0, 'vesper_vs_allpairs_tie_diff': 0,
+              'vesper_vs_allpairs_mismatch': 0, 'vesper_vs_pipeline_same_pick': 0, 'vesper_vs_pipeline_tie_diff': 0,
+              'vesper_vs_pipeline_mismatch': 0, 'all_missing': 0}
+        def close(x, y):
+            return abs(x - y) <= 1e-9 * max(1.0, abs(x), abs(y))
         for s_ in samp:
             al = [aseq[aoff[C.voff[s_] + a]:aoff[C.voff[s_] + a + 1]].tobytes() for a in range(int(C.nall[s_]))]
-            kb, kc = kernel.solve_bubble(al, ws['w0'], C.Ghi[s_].astype(np.int32))
+            h = C.Ghi[s_].astype(np.int32)
+            vb, vc = kernel.solve_bubble(al, ws['w0'], h)
+            ab, ac = kernel_allpairs.solve_bubble(al, ws['w0'], h)
             rb = int(Rw[s_]); rc = float(Vf0[C.voff[s_] + rb])
-            if kb == -1:
-                if rb != 0:
-                    mism += 1
+            if vb == -1:
+                ck['all_missing'] += 1
+                ok = (ab == -1 and rb == 0)
+                ck['vesper_vs_allpairs_same_pick' if ab == -1 else 'vesper_vs_allpairs_mismatch'] += 1
+                ck['vesper_vs_pipeline_same_pick' if ok else 'vesper_vs_pipeline_mismatch'] += 1
                 continue
-            if kb != rb:
-                if abs(kc - rc) <= 1e-9 * max(1.0, abs(rc)):
-                    ties += 1
+            for other, ob, oc in (('allpairs', ab, ac), ('pipeline', rb, rc)):
+                if ob == vb and close(oc, vc):
+                    ck[f'vesper_vs_{other}_same_pick'] += 1
+                elif ob != vb and close(oc, vc):
+                    ck[f'vesper_vs_{other}_tie_diff'] += 1
                 else:
-                    mism += 1
-            elif abs(kc - rc) > 1e-6 * max(1.0, abs(rc)):
-                mism += 1
-        info['kernel_selfcheck'] = {'n': int(len(samp)), 'mismatch': mism, 'float_ties': ties}
+                    ck[f'vesper_vs_{other}_mismatch'] += 1
+        info['kernel_selfcheck'] = ck
+        mism = ck['vesper_vs_allpairs_mismatch'] + ck['vesper_vs_pipeline_mismatch']
         log(chrom, 'kernel selfcheck', info['kernel_selfcheck'])
         if mism:
             sys.exit(f'KERNEL_MISMATCH {chrom} {mism}')
