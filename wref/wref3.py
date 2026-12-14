@@ -112,6 +112,10 @@ class Chrom:
     def medoid(self, Vf, hapnames):
         cov = (self.Ghi >= 0).mean(0)
         cand = np.where(cov >= COV_MIN)[0]
+        rule = f'call_rate>={COV_MIN}'
+        if len(cand) < 10:   # AMENDMENT_5 fallback
+            cand = np.sort(np.argsort(-cov, kind='stable')[:10]); rule = 'top10_call_rate'
+        assert len(cand) > 0, f'medoid: empty candidate set on {self.chrom} (no held-in haplotypes)'
         tot = np.zeros(len(cand))
         for c0 in range(0, len(cand), 32):
             cc = cand[c0:c0 + 32]
@@ -119,7 +123,8 @@ class Chrom:
             tot[c0:c0 + 32] = Vf[self.voff[:-1][:, None] + Gc].sum(0)
         j = int(np.argmin(tot))
         b = np.where(self.Ghi[:, cand[j]] < 0, 0, self.Ghi[:, cand[j]]).astype(np.int64)
-        return b, {'hap': hapnames[cand[j]], 'obj': float(tot[j]), 'n_candidates': int(len(cand))}
+        return b, {'hap': hapnames[cand[j]], 'obj': float(tot[j]), 'n_candidates': int(len(cand)), 'rule': rule,
+                   'min_candidate_call_rate': float(cov[cand].min())}
 
     def objective(self, Vf, b):
         return float(Vf[self.voff[:-1] + b].sum())
@@ -196,8 +201,9 @@ def main():
     log(f'haps={len(hap)} held_in={len(hi)} held_out={len(ho)} held_out_samples={len(held)}')
 
     # ---- K: uncentered same-traversal fraction over all bubbles ----
-    n = len(hi); num = np.zeros((n, n)); den = np.zeros((n, n))
+    n = len(hi); num = np.zeros((n, n)); den = np.zeros((n, n)); kchr = {}
     for d in D:
+        num0 = num.copy(); den0 = den.copy()
         G = d['gt'][:, hi]; nall = d['nall']
         for c0 in range(0, len(G), 200000):
             g = G[c0:c0 + 200000]; na = nall[c0:c0 + 200000]
@@ -209,6 +215,11 @@ def main():
                 X = (g[m] == a).astype(np.float32)
                 if X.any():
                     num += X.T @ X
+        Kc = (num - num0) / np.maximum(den - den0, 1); np.fill_diagonal(Kc, 1.0); Kc = (Kc + Kc.T) / 2
+        evc = np.linalg.eigvalsh(Kc); cm = float(-evc[evc < 0].sum())
+        kchr[str(d['chrom'])] = {'min_eig': float(evc[0]), 'clipped_mass': cm, 'clipped_frac_of_trace': cm / n,
+                                 'flag_gt_3pct': bool(cm / n > 0.03)}
+        log('K', str(d['chrom']), kchr[str(d['chrom'])])
     K = num / np.maximum(den, 1); np.fill_diagonal(K, 1.0); K = (K + K.T) / 2
     ev, U = np.linalg.eigh(K)
     k_min_raw = float(ev[0]); clipped_mass = float(-ev[ev < 0].sum())
@@ -220,7 +231,7 @@ def main():
 
     ws = {}; winfo = {}
     for nm, lam in [('w0', 0.0), ('l01', 0.01), ('l1', 0.1)]:
-        w, gap, it = solve_w(K, lam); ws[nm] = w; winfo[nm] = {'lambda': lam, 'kkt_gap': gap, 'iters': it}
+        t_ = time.time(); w, gap, it = solve_w(K, lam); ws[nm] = w; winfo[nm] = {'lambda': lam, 'kkt_gap': gap, 'iters': it, 'sec': round(time.time() - t_, 1)}
     ws['uniform'] = np.full(n, 1 / n)
     spe = np.zeros(n)
     for sp in SPS:
@@ -228,11 +239,16 @@ def main():
     ws['spequal'] = spe
     # stress: duplicate STRESS_POP haplotypes
     gidx = np.where(pop_hi == STRESS_POP)[0]
+    is_smoke = os.path.basename(os.path.normpath(out)).startswith('smoke')
     for f_ in (10, 100):
+        if f_ == 100 and not is_smoke:   # lead 12-14: 100x stress is a property check, run once in smoke only
+            log('dup100 SKIPPED (property check run once in smoke; lead decision)'); winfo['dup100'] = {'skipped': 'run in smoke only'}
+            continue
         rep = np.concatenate([np.arange(n)] + [gidx] * (f_ - 1))
-        w, gap, it = solve_w(K[np.ix_(rep, rep)], 0.0, iters=50000)
+        t_ = time.time(); w, gap, it = solve_w(K[np.ix_(rep, rep)], 0.0, iters=50000)
         wo = np.bincount(rep, weights=w, minlength=n)
-        ws[f'dup{f_}'] = wo; winfo[f'dup{f_}'] = {'lambda': 0.0, 'kkt_gap': gap, 'iters': it, 'dim': int(len(rep))}
+        ws[f'dup{f_}'] = wo; winfo[f'dup{f_}'] = {'lambda': 0.0, 'kkt_gap': gap, 'iters': it, 'dim': int(len(rep)), 'sec': round(time.time() - t_, 1)}
+        log(f'dup{f_} solved in {time.time() - t_:.0f}s')
     # leave-one-out on top-5 weight haplotypes
     top5 = np.argsort(-ws['w0'])[:5]
     for k, i in enumerate(top5):
@@ -256,7 +272,8 @@ def main():
     summary = {'amendment_sha256_expected': {'A1': '363d4fea', 'A4': 'aeb74e0c'},
                'n_haps_held_in': int(n), 'n_haps_held_out': int(len(ho)),
                'haps_by_superpop_held_in': {sp: int((sp_hi == sp).sum()) for sp in SPS + ['OTH']},
-               'K_min_eig_raw': float(ev[0]), 'K_clipped_mass': clipped_mass, 'chroms': {}}
+               'K_min_eig_raw': float(ev[0]), 'K_clipped_mass': clipped_mass, 'K_clipped_frac_of_trace': clipped_mass / n,
+               'K_per_chrom': kchr, 'chroms': {}}
     ef = open(f'{out}/edits.tsv', 'w'); ef.write('chrom\thap\tsuperpop\tpop\tbuild\tedits\tsites_scored\n')
     gf = open(f'{out}/segments.tsv', 'w'); gf.write('chrom\tbuild\tstart_pos\tend_pos\tsites\tsource_hap\tsource_superpop\n')
     for d in D:
