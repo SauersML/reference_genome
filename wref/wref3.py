@@ -281,9 +281,10 @@ def main():
         rng = np.random.default_rng(20261214)
         samp = rng.choice(C.nS, min(20000, C.nS), replace=False)
         aseq = d['aseq']; aoff = d['aoff']
-        ck = {'n': int(len(samp)), 'vesper_vs_allpairs_same_pick': 0, 'vesper_vs_allpairs_tie_diff': 0,
-              'vesper_vs_allpairs_mismatch': 0, 'vesper_vs_pipeline_same_pick': 0, 'vesper_vs_pipeline_tie_diff': 0,
-              'vesper_vs_pipeline_mismatch': 0, 'all_missing': 0}
+        ck = {'n': int(len(samp)), 'all_missing': 0}
+        for o_ in ('allpairs', 'pipeline'):
+            for k_ in ('bitwise_identical', 'same_index_cost_float_diff', 'float_tie_diff_index', 'mismatch'):
+                ck[f'vesper_vs_{o_}_{k_}'] = 0
         def close(x, y):
             return abs(x - y) <= 1e-9 * max(1.0, abs(x), abs(y))
         for s_ in samp:
@@ -295,14 +296,16 @@ def main():
             if vb == -1:
                 ck['all_missing'] += 1
                 ok = (ab == -1 and rb == 0)
-                ck['vesper_vs_allpairs_same_pick' if ab == -1 else 'vesper_vs_allpairs_mismatch'] += 1
-                ck['vesper_vs_pipeline_same_pick' if ok else 'vesper_vs_pipeline_mismatch'] += 1
+                ck['vesper_vs_allpairs_bitwise_identical' if ab == -1 else 'vesper_vs_allpairs_mismatch'] += 1
+                ck['vesper_vs_pipeline_bitwise_identical' if ok else 'vesper_vs_pipeline_mismatch'] += 1
                 continue
             for other, ob, oc in (('allpairs', ab, ac), ('pipeline', rb, rc)):
-                if ob == vb and close(oc, vc):
-                    ck[f'vesper_vs_{other}_same_pick'] += 1
+                if ob == vb and float(oc) == float(vc):
+                    ck[f'vesper_vs_{other}_bitwise_identical'] += 1
+                elif ob == vb and close(oc, vc):
+                    ck[f'vesper_vs_{other}_same_index_cost_float_diff'] += 1
                 elif ob != vb and close(oc, vc):
-                    ck[f'vesper_vs_{other}_tie_diff'] += 1
+                    ck[f'vesper_vs_{other}_float_tie_diff_index'] += 1
                 else:
                     ck[f'vesper_vs_{other}_mismatch'] += 1
         info['kernel_selfcheck'] = ck
