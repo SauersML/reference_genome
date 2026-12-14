@@ -11,6 +11,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 if os.environ.get('WREF_PYLIB'): sys.path.insert(0, os.environ['WREF_PYLIB'])
 import kernel, kernel_allpairs
+from vesper_neutral import solve_neutral
 T0 = time.time(); TIMING = {}
 def stage(name):
     TIMING[name] = round(time.time() - T0, 1)
@@ -61,6 +62,28 @@ def solve_w(K, lam, iters=200000, tol=1e-9):
     return w, float(w @ gw - gw.min()), it
 
 
+def alias_map(nall, coff, cost):
+    """canon[voff[s]+a] = smallest allele index b in bubble s with identical sequence (exact ED 0)."""
+    nall = nall.astype(np.int64); voff = np.concatenate([[0], np.cumsum(nall)])
+    canon = np.zeros(voff[-1], np.int64)
+    for A in np.unique(nall):
+        idx = np.where(nall == A)[0]
+        Cm = cost[coff[idx][:, None] + np.arange(A * A)].reshape(len(idx), A, A)
+        canon[voff[idx][:, None] + np.arange(A)] = np.argmax(Cm == 0, axis=2)
+    return canon
+
+
+def remap_alias(G, canon, voff, chunk=100000):
+    """Missing (-1) stays -1 and is never used as an index. Chunked to bound memory."""
+    G = np.asarray(G); out = np.empty(G.shape, np.int16)
+    for r0 in range(0, G.shape[0], chunk):
+        g = G[r0:r0 + chunk].astype(np.int64)
+        ok = g >= 0
+        base = voff[r0:r0 + len(g)][:, None]
+        out[r0:r0 + chunk] = np.where(ok, canon[np.where(ok, base + g, 0)], -1)
+    return out
+
+
 class Chrom:
     def __init__(self, d, hi):
         self.chrom = str(d['chrom'])
@@ -68,12 +91,14 @@ class Chrom:
         self.pos = d['pos']; self.rlen = d['rlen'].astype(np.int64); self.alen = d['alen']
         self.nS = len(self.nall)
         self.voff = np.concatenate([[0], np.cumsum(self.nall)])
+        self.canon = alias_map(self.nall, self.coff, self.cost)
+        self.gt = remap_alias(self.gt, self.canon, self.voff)     # sequence aliases -> one allele id (Vesper 12-14)
         self.Ghi = self.gt[:, hi]
         # training carrier counts per allele (flattened by voff)
         self.cnt = self.allele_sum(np.ones(len(hi)))
         self.groups = [(A, np.where(self.nall == A)[0]) for A in np.unique(self.nall)]
         # AMENDMENT_7 neutral tie-break key: lexicographic rank of each allele sequence within its bubble
-        aseq = d['aseq']; aoff = d['aoff']; lr = np.zeros(self.voff[-1], np.int64)
+        aseq = d['aseq']; aoff = d['aoff']; lr = np.zeros(self.voff[-1], np.int64); self.aseq = aseq; self.aoff = aoff
         for s_ in np.flatnonzero(self.nall > 1):
             v0 = self.voff[s_]; A_ = int(self.nall[s_])
             seqs = [aseq[aoff[v0 + a]:aoff[v0 + a + 1]].tobytes() for a in range(A_)]
@@ -119,7 +144,25 @@ class Chrom:
 
     def median(self, w):
         Wf = self.allele_sum(w); Vf = self.V(Wf)
-        return self._pick(Vf, maximize=False), Wf, Vf
+        out = self._pick(Vf, maximize=False)
+        # exact resolution of near-ties (Vesper rule, no epsilon in the decision): any bubble whose two best carried
+        # costs are within 1e-9 relative is re-solved by solve_neutral on the exact sequences.
+        near = []
+        for A, idx in self.groups:
+            if A < 2:
+                continue
+            cols = self.voff[idx][:, None] + np.arange(A)
+            sc = np.where(self.cnt[cols] > 0, Vf[cols], np.inf); srt = np.sort(sc, 1)
+            m = np.isfinite(srt[:, 1]) & (srt[:, 1] - srt[:, 0] <= 1e-9 * np.maximum(np.abs(srt[:, 0]), 1.0))
+            near.append(idx[m])
+        near = np.concatenate(near) if near else np.zeros(0, np.int64)
+        for s_ in near.tolist():
+            v0 = self.voff[s_]
+            al = [self.aseq[self.aoff[v0 + a]:self.aoff[v0 + a + 1]].tobytes() for a in range(int(self.nall[s_]))]
+            j, _ = solve_neutral(al, w, self.Ghi[s_].astype(np.int32))
+            out[s_] = j
+        self.n_exact_resolved = int(len(near))
+        return out, Wf, Vf
 
     def mode(self, Wf):
         return self._pick(Wf, maximize=True)
@@ -148,7 +191,7 @@ class Chrom:
         return float(Vf[self.voff[:-1][ok] + b[ok]].sum())
 
     def edits(self, g, b):
-        ok = g >= 0
+        ok = (g >= 0) & (b >= 0)
         g = g.astype(np.int64)
         return int(self.cost[self.coff[:-1][ok] + g[ok] * self.nall[ok] + b[ok]].sum()), int(ok.sum())
 
@@ -233,6 +276,7 @@ def compute_weights(out, num, den, n, hn_hi, sp_hi, pop_hi):
         for k in range(n):
             f.write(f'{hn_hi[k]}\t{pop_hi[k]}\t{sp_hi[k]}\t' + '\t'.join(f'{ws[m][k]:.6g}' for m in ws) + '\n')
     json.dump(winfo, open(f'{out}/weightsets.json', 'w'), indent=1)
+    np.savez(f'{out}/weights_full.npz', hap=np.array(hn_hi), **ws)   # full binary64 (TSV is 6 digits, display only)
     stage('weights')
     return ws, winfo, K, k_min_raw, clipped_mass
 
@@ -293,7 +337,9 @@ def main():
         wd = os.environ['WREF_WEIGHTS_DIR']
         wl = open(f'{wd}/weights.tsv').read().splitlines(); hdr = wl[0].split('\t')
         assert [l.split('\t')[0] for l in wl[1:]] == hn_hi, 'weights.tsv haplotypes differ from this chromosome\'s held-in set'
-        ws = {c: np.array([float(l.split('\t')[k]) for l in wl[1:]]) for k, c in enumerate(hdr) if k >= 3}
+        wz = np.load(f'{wd}/weights_full.npz')
+        assert list(wz['hap']) == hn_hi
+        ws = {c: wz[c] for c in wz.files if c != 'hap'}
         K = np.load(f'{wd}/K.npy'); kj = json.load(open(f'{wd}/weights_summary.json'))
         k_min_raw = kj['K_min_eig_raw']; clipped_mass = kj['K_clipped_mass']; ev = np.array([k_min_raw]); kchr = kj.get('K_per_chrom', {})
         n = len(hi); log('build mode: weights from', wd)
@@ -302,7 +348,8 @@ def main():
         n = len(hi); num = np.zeros((n, n)); den = np.zeros((n, n)); kchr = {}
         for d in D:
             num0 = num.copy(); den0 = den.copy()
-            G = d['gt'][:, hi]; nall = d['nall']
+            nall_ = d['nall'].astype(np.int64); voff_ = np.concatenate([[0], np.cumsum(nall_)])
+            G = remap_alias(d['gt'], alias_map(nall_, d['coff'], d['cost']), voff_)[:, hi]; nall = d['nall']
             for c0 in range(0, len(G), 200000):
                 g = G[c0:c0 + 200000]; na = nall[c0:c0 + 200000]
                 v = (g >= 0).astype(np.float32); den += v.T @ v
@@ -363,7 +410,7 @@ def main():
         for s_ in samp:
             al = [aseq[aoff[C.voff[s_] + a]:aoff[C.voff[s_] + a + 1]].tobytes() for a in range(int(C.nall[s_]))]
             h = C.Ghi[s_].astype(np.int32)
-            vb, vc = kernel.solve_bubble(al, ws['w0'], h)
+            vb, vc = solve_neutral(al, ws['w0'], h)   # Vesper kernel + tie-neutral wrapper
             ab, ac = kernel_allpairs.solve_bubble(al, ws['w0'], h)
             rb = int(Rw[s_]); rc = float(Vf0[C.voff[s_] + rb]) if rb >= 0 else 0.0
             if vb == -1:
@@ -382,7 +429,7 @@ def main():
                 else:
                     ck[f'vesper_vs_{other}_mismatch'] += 1
         info['kernel_selfcheck'] = ck
-        mism = ck['vesper_vs_allpairs_mismatch'] + ck['vesper_vs_pipeline_mismatch']
+        mism = ck['vesper_vs_allpairs_mismatch'] + ck['vesper_vs_pipeline_mismatch'] + ck['vesper_vs_pipeline_float_tie_diff_index']   # pipeline must equal Vesper's tie rule exactly
         log(chrom, 'kernel selfcheck', info['kernel_selfcheck'])
         if mism:
             sys.exit(f'KERNEL_MISMATCH {chrom} {mism}')
