@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-import kernel
+import vesper_kernel as kernel
 
 
 def dp(a, b):
