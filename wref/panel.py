@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """AMENDMENT_8 panel-only bubbles from one per-chromosome MC GBZ (via `vg convert -f`): HPRC walks only.
 usage: vg convert -f CHR.gbz | panel.py CHROM OUTPREFIX
-Writes OUTPREFIX.records.tsv (extract format: CHROM POS A0 A1,A2.. GT...; alleles sorted by sequence, '' allowed),
+Writes OUTPREFIX.records.tsv (extract format: CHROM POS A0 A1,A2.. GT...; alleles sorted by sequence, '' allowed; POS is
+1-based in the skeleton with allele 0 filled in, so records never overlap; block numbers are in skel.npz rec_block),
 OUTPREFIX.samples.txt, OUTPREFIX.skel.npz (sequence between records: invariant anchor runs), OUTPREFIX.stats.json.
 
 Anchors: nodes visited at most once per haplotype, in one orientation by all, by >= 2 haplotypes; ordered by the walks
@@ -521,15 +522,17 @@ for b_ in range(nblk):
     cur.append(aseq_(A[b_ + 1]))
 skel.append(b''.join(cur))
 # orientation of anchors themselves: all forward by construction? anchors visited in one orientation; use it
+p_ = 1
 with open(outp + '.records.tsv', 'w') as f:
-    for b_ in recs.tolist():
-        al = [a.decode() for a in block_alleles[b_]]
+    for i_, b_ in enumerate(recs.tolist()):
+        al = [a.decode() for a in block_alleles[b_]]; p_ += len(skel[i_])
         g = ['|'.join('.' if x < 0 else str(x) for x in gt[rpos[b_], s_]) for s_ in range(len(samples))]
-        f.write(f'{chrom}\t{b_ + 1}\t{al[0]}\t{",".join(al[1:]) if len(al) > 1 else "."}\t' + '\t'.join(g) + '\n')
+        f.write(f'{chrom}\t{p_}\t{al[0]}\t{",".join(al[1:]) if len(al) > 1 else "."}\t' + '\t'.join(g) + '\n')
+        p_ += len(al[0])
 open(outp + '.samples.txt', 'w').write(''.join(s + '\n' for s in samples))
 sk = np.frombuffer(b''.join(skel), dtype=np.uint8); skoff = np.concatenate([[0], np.cumsum([len(x) for x in skel])])
 np.savez(outp + '.skel.npz', seq=sk, off=skoff, rec_block=recs)
-stats = {'chrom': chrom, 'nodes': int(N), 'hprc_walks': len(W), 'haplotypes': H, 'candidates': int(cand.sum() + len(comp_bad) + bad.sum()),
+stats = {'chrom': chrom, 'nodes': int(N), 'hprc_walks': len(W), 'haplotypes': H, 'candidates': int(cand.sum() + len(comp_bad)),
          'dropped_cycles': len(comp_bad), 'support_min': SUP, 'unittest_selfveto': [selfveto_global, selfveto_walk], 'dropped_not_anchor': int(bad.sum()), 'anchor_F': F_USE, 'min_walk_bp': MINW, 'long_walks': nlong, 'F_sweep': fstats, 'anchors': int(len(A)),
          'blocks': int(nblk), 'variable_blocks': int(len(recs)), 'blocks_nobody_spans': int((nspan[:nblk] == 0).sum()),
          'skeleton_bp': int(len(sk)), 'anchor_bp': int(nlen[A].sum()),

@@ -29,9 +29,8 @@ does not vote there, and a bubble nobody calls stays uncalled instead of falling
 `panel.py` finds the bubbles from the HPRC walks alone, without the GRCh38-based VCF (AMENDMENT_8, 10 and 11). It
 orders anchor nodes along the walks, writes one record per variable block between consecutive anchors, and puts the
 sequence between records in a skeleton file. In its records allele 0 is the smallest sequence, not GRCh38, so the
-`*_vs_grch38` and `*_nonref` diagnostics of `wrefgw2.py` do not apply to panel builds. The POS column is the block
-number, not a base position, so the overlap rule in `extract*.py` wrongly drops blocks that follow a long allele 0:
-check that `dropped_overlap` is 0.
+`*_vs_grch38` and `*_nonref` diagnostics of `wrefgw2.py` do not apply to panel builds. POS counts bases along the
+skeleton with allele 0 filled in, so records never overlap.
 
 ## Kernel
 `kernel.solve_bubble(alleles: list[bytes], w, hap_allele) -> (best_index, weighted_cost)` is Vesper's exact kernel,

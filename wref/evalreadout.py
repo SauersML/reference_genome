@@ -16,7 +16,7 @@ for f in glob.glob(f'{d}/*.tsv'):
         rows.append((x[0], x[1], x[2], x[3], x[4], int(x[5]), int(x[9]), float(x[10]), float(x[11])))
 agg = collections.defaultdict(lambda: [0, 0]); sp = {}
 for S, h, s_, ref, c, ql, ed, qc, tc in rows:
-    part = 'X' if c == 'chrX' else ('chr17' if c == 'chr17' else 'primary')
+    part = {'chrX': 'X', 'chr17': 'chr17'}.get(c, 'primary' if c[3:].isdigit() else 'other')   # chrY, chrM: 'other'
     a = agg[(ref, part, S, h)]; a[0] += ed; a[1] += ql; sp[S] = s_
 res = {}
 refs = sorted({k[0] for k in agg})
