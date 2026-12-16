@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Write a VCF of one build's alleles for bcftools consensus (AMENDMENT_7: allele -1 = no HPRC call -> emitted as its
-minimal anchor base, i.e. the traversal is dropped; counted).
-stdin: `bcftools query -f '%CHROM\t%POS\t%REF\t%ALT\n' -r CHR` of the SAME source VCF used by extract.py.
-usage: mkvcf.py builds_CHR.npz BUILD out.vcf
-Applies the same overlap rule as extract.py so kept sites line up 1:1 with the npz.
+"""Write a VCF of one build's alleles for bcftools consensus (allele -1 = no HPRC call -> emitted as its minimal
+anchor base, i.e. the traversal is dropped; counted).
+stdin: `bcftools query -f '%CHROM\t%POS\t%REF\t%ALT\n' -r CHR` of the SAME source VCF used by extract4.py.
+usage: mkvcf2.py builds_CHR.npz BUILD out.vcf
+Applies the same overlap rule as extract4.py so kept sites line up 1:1 with the npz.
 """
 import sys
 import numpy as np

@@ -1,39 +1,12 @@
-"""WREF all-pairs reference kernel (cross-check for Vesper's kernel.solve_bubble). AMENDMENT_4 contract. Swappable: any function with this signature can replace solve_bubble.
+"""WREF all-pairs reference kernel (cross-check for vesper_kernel.solve_bubble).
 
 solve_bubble(alleles: list[bytes], w: float64[n_hap], hap_allele: int32[n_hap]) -> (best_index, weighted_cost)
   hap_allele -1 = missing. Candidates = carried alleles (zero-weight carriers included). Ties -> smallest index.
   weighted_cost = sum_j w_j * ED(alleles[best], alleles[hap_allele[j]]) over callable j (unnormalized).
   All missing -> (-1, 0.0).
 """
-import os, sys
-_pl = os.environ.get('WREF_PYLIB')
-if _pl and _pl not in sys.path:
-    sys.path.insert(0, _pl)
 import numpy as np
-import edlib
-
-
-def ed(a: bytes, b: bytes) -> int:
-    if a == b:
-        return 0
-    if not a:
-        return len(b)
-    if not b:
-        return len(a)
-    return edlib.align(a, b, mode='NW', task='distance')['editDistance']
-
-
-def cost_matrix(alleles):
-    """Exact pairwise ED over alleles; identical strings collapsed (computed once)."""
-    uniq = {}
-    idx = [uniq.setdefault(a, len(uniq)) for a in alleles]
-    U = list(uniq)
-    m = np.zeros((len(U), len(U)), dtype=np.int64)
-    for i in range(len(U)):
-        for j in range(i + 1, len(U)):
-            m[i, j] = m[j, i] = ed(U[i], U[j])
-    idx = np.array(idx)
-    return m[np.ix_(idx, idx)]
+from kernel import cost_matrix, ed
 
 
 def solve_bubble(alleles, w, hap_allele):

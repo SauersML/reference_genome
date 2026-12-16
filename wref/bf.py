@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""AMENDMENT_1 exact check: per-bubble DP choice vs brute-force exact weighted-ED optimum on small regions.
+"""Exact check: per-bubble choice vs brute-force exact weighted-ED optimum on small regions.
 
 usage: bf.py OUTDIR VCF BASE_FASTA BCFTOOLS SAMTOOLS NREG CHR.npz [CHR.npz ...]
-Needs OUTDIR/weights.tsv (column w0) and OUTDIR/builds_<chr>.npz from wref2.py. Writes OUTDIR/bf.tsv + bf.json.
+Needs OUTDIR/builds_<chr>.npz from wrefgw2.py; every haplotype has the same weight. Writes OUTDIR/bf.tsv + bf.json.
 """
 import sys, os, json, subprocess, itertools, random
 import numpy as np
@@ -73,18 +73,13 @@ def job(args):
 def main():
     out, vcf, fa, BCF, SAM, nreg = sys.argv[1:7]; nreg = int(nreg); npzs = sys.argv[7:]
     selftest()
-    wt = {}
-    lines = open(f'{out}/weights.tsv').read().splitlines()
-    hdr = lines[0].split('\t'); wi = hdr.index('w0')
-    for l in lines[1:]:
-        f = l.split('\t'); wt[f[0]] = float(f[wi])
     rng = random.Random(SEED)
     tasks = []; meta = []
     per = [nreg // len(npzs) + (1 if k < nreg % len(npzs) else 0) for k in range(len(npzs))]
     for npzf, nr in zip(npzs, per):
         d = np.load(npzf); chrom = str(d['chrom'])
-        hap = list(d['hap_names']); hi = np.array([hap.index(h) for h in wt])
-        w = np.array([wt[h] for h in wt])
+        hi = np.array([i for i, h in enumerate(d['hap_names']) if h.split('#')[0] not in ('GRCh38', 'CHM13')])
+        w = np.full(len(hi), 1 / len(hi))
         pos = d['pos']; rlen = d['rlen'].astype(np.int64); nall = d['nall'].astype(np.int64)
         alen = d['alen']; voff = np.concatenate([[0], np.cumsum(nall)])
         R = np.load(f'{out}/builds_{chrom}.npz')['R']

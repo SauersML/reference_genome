@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
-"""extract3 with PAIR-LEVEL parallelism (same exact output format; costs = exact edlib NW distances).
-Phase 1: parse all records (overlap rule as extract3), keep allele strings. Phase 2: every distinct-string pair of
+"""Records -> per-chromosome arrays with exact edit-distance matrices (edlib NW), parallel over allele pairs.
+stdin: bcftools query -f '%CHROM\t%POS\t%REF\t%ALT[\t%GT]\n'
+Arrays: pos rlen nall gt coff cost snp alen aseq aoff hap_names dropped_overlap n_records chrom timing*
+  (gt: -1 = missing; cost: flattened nall x nall matrices at coff; aseq/aoff: allele sequences, REF first)
+Phase 1: parse all records (one starting at or before the end of the last kept record is dropped), keep allele strings. Phase 2: every distinct-string pair of
 every bubble becomes a task; tasks are cost-balanced into chunks (len_a*len_b estimate) and run on a fork pool that
 inherits the strings (no per-task pickling of sequences). Phase 3: assemble per-bubble matrices.
 usage: extract4.py SAMPLES.txt OUT.npz NPROC"""

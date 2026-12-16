@@ -1,6 +1,4 @@
-"""WREF kernel module. solve_bubble = Vesper's exact kernel (vesper_kernel.py, verbatim from vesper/kernel d8842c6).
-cost_matrix = WREF loader helper used by extract3 (exact all-pairs edit distances for the per-bubble tables that the
-controls and held-out scoring need). Swap the kernel by changing the import below."""
+"""Exact pairwise edit distances for the per-bubble cost tables, and the per-bubble kernel."""
 import os, sys
 _pl = os.environ.get('WREF_PYLIB')
 if _pl and _pl not in sys.path:
@@ -8,7 +6,7 @@ if _pl and _pl not in sys.path:
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
 import edlib
-from vesper_kernel import solve_bubble  # noqa: F401  (the per-bubble kernel)
+from vesper_kernel import solve_bubble  # noqa: F401
 
 
 def ed(a: bytes, b: bytes) -> int:

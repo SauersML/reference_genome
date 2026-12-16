@@ -12,9 +12,6 @@ Every HPRC haplotype has the same weight, w_j = 1/n (AMENDMENT_9). There is no s
 more haplotypes in the panel has more votes. No haplotypes are held out (AMENDMENT_7), so evaluation uses assemblies
 from outside HPRC.
 
-Set `WREF_EQUAL_VOTE=1` when running `wrefgw2.py`. Without it the script still computes the earlier weights (similarity
-matrix K, then min w'Kw on the simplex). `imbalance.py` tests those earlier weights.
-
 ## Algorithm
 Bubbles = top-level snarls of the graph as written by `vg deconstruct` + `vcfbub` (the MC VCF). Because bubbles are
 separated by shared nodes, the per-bubble edit loss decomposes and the optimum takes, per bubble, the carried
@@ -34,28 +31,21 @@ number, not a base position, so the overlap rule in `extract*.py` wrongly drops 
 check that `dropped_overlap` is 0.
 
 ## Kernel
-`kernel.solve_bubble(alleles: list[bytes], w, hap_allele) -> (best_index, weighted_cost)` is Vesper's exact kernel,
-imported from `vesper_kernel.py` (verbatim from branch vesper/kernel d8842c6); `kernel.cost_matrix` is the WREF loader helper. `kernel_allpairs.py` is the all-pairs
-cross-check. The kernel is swappable (hap_allele -1 = missing; ties to smallest index; exact majority shortcut since ED is a metric). `wref3.py`
-uses a vectorized equivalent and asserts identical choices on 20000 random bubbles per chromosome.
+`vesper_kernel.solve_bubble(alleles: list[bytes], w, hap_allele) -> (best_index, weighted_cost)` picks the allele of one
+bubble exactly (hap_allele -1 = missing). `vesper_neutral.solve_neutral` adds the tie rule above. `wrefgw2.py` uses a
+vectorized equivalent and stops if its choices on 20000 random bubbles per chromosome differ from these, or from the
+plain all-pairs version in `kernel_allpairs.py`.
 
 ## Files
 - `panel.py`, `panelkey.py`: graph walks -> panel records, skeleton and stats. `WREF_DIAG_ONLY=1` (needs
   `WREF_META`) writes diagnostics only.
 - `extract4.py`: records -> arrays with exact per-bubble edit-distance matrices, parallel over allele pairs.
-- `wrefgw2.py`: current build script (equal vote, neutral ties, missing stays missing). `wrefgw.py` is its predecessor.
+- `wrefgw2.py`: arrays -> builds: the median, the per-bubble mode and the best single haplotype.
 - `mkvcf2.py`: one build as a VCF for `bcftools consensus`. `paf_edits.py`, `evalreadout.py`: edits against assemblies
   from outside HPRC, and their summary.
+- `bf.py`: the exact check described above.
 
-Earlier pilot (weighted, with held-out haplotypes):
-- `extract3.py`: VCF -> arrays with exact per-bubble edit-distance matrices (process pool, identical strings collapsed).
-- `wref3.py`: wref2 + exact costs, kernel self-check, K PSD check, missingness report, per-stage timing.
-- `extract2.py`: VCF (bcftools query) -> per-chromosome arrays (genotypes, per-bubble allele cost matrices).
-- `wref2.py`: hold-out split, K, weights, builds (weighted/equal median, per-bubble mode, whole-haplotype medoid),
-  diagnostics, held-out edits.
-- `bf.py`: exact check. `imbalance.py`: panel-imbalance test. `readout.py`: summaries + bootstrap CIs.
-- `mkvcf.py`, `chainlift.py`, `simprep.py`, `simreads.py`, `mapstats2.py`, `aggregate.py`: read-mapping tests
-  (consensus references with chains, simulated reads from held-out haplotypes, per-read placement, SD split).
+The earlier pilot, with weighted and held-out haplotypes and read-mapping tests, is in the history at commit 501e2f2.
 
-Inputs are public: HPRC R2 MC v2.1 GRCh38 VCF, HPRC sample metadata, 1000 Genomes NYGC CRAMs, UCSC segdups.
+Inputs are public: HPRC R2 MC v2.1 GRCh38 VCF, HPRC sample metadata.
 Requires python3 + numpy + edlib, vg, bcftools, samtools, minimap2.
